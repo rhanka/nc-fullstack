@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
+import { resolveCorpusDir, resolveCorpusPath } from "../data-paths.ts";
 import { resolveDefaultTechDocsSourceFile } from "./tech-docs-canonical.ts";
 import {
   buildPublicWikiImageArtifacts,
@@ -125,14 +126,11 @@ type DataprepProgressLogger = (
   fields?: Readonly<Record<string, ProgressFieldValue>>,
 ) => void;
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
 export const DEFAULT_EMBEDDING_MODEL = process.env.DATAPREP_EMBEDDING_MODEL?.trim() || "text-embedding-3-large";
 export const RETRIEVAL_ARTIFACT_CACHE_VERSION = "retrieval-artifacts-v1";
 const DEFAULT_PART_CANONICALIZATION_MODEL =
   process.env.DATAPREP_LLM_MODEL?.trim() || "gpt-5.4-nano";
 
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
-const NC_DIR = process.env.NC_DIR?.trim() || "a220-non-conformities";
 const DATAPREP_CODE_FINGERPRINT_FILES = [
   fileURLToPath(import.meta.url),
   fileURLToPath(new URL("./tech-docs-canonical.ts", import.meta.url)),
@@ -371,14 +369,19 @@ export function buildDefaultCorpusConfigs(): Record<DataprepCorpusName, Dataprep
     tech_docs: {
       corpus: "tech_docs",
       sourceFile: resolveDefaultTechDocsSourceFile(),
-      outputRoot: path.join(API_ROOT, "data", TECH_DOCS_DIR),
+      outputRoot: resolveCorpusDir(process.env, "tech_docs"),
       hasHeader: true,
       normalizeRow: normalizeTechDocsPreparedRow,
     },
     non_conformities: {
       corpus: "non_conformities",
-      sourceFile: path.join(API_ROOT, "data", NC_DIR, "managed_dataset", "NC_types_random_500_pre_embed.csv.gz"),
-      outputRoot: path.join(API_ROOT, "data", NC_DIR),
+      sourceFile: resolveCorpusPath(
+        process.env,
+        "non_conformities",
+        "managed_dataset",
+        "NC_types_random_500_pre_embed.csv.gz",
+      ),
+      outputRoot: resolveCorpusDir(process.env, "non_conformities"),
       hasHeader: false,
       normalizeRow: normalizeNcPreparedRow,
     },

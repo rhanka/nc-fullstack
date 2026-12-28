@@ -2,6 +2,8 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { resolveCorpusPath, type DataPathEnv } from "../data-paths.ts";
+
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const API_ROOT = path.join(REPO_ROOT, "api");
 
@@ -40,13 +42,10 @@ function isMissingPathError(error: unknown): boolean {
   );
 }
 
-export function getDefaultFileDataConfig(): FileDataServiceConfig {
-  const techDocsDirName = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
-  const ncDirName = process.env.NC_DIR?.trim() || "a220-non-conformities";
-
+export function getDefaultFileDataConfig(env: DataPathEnv = process.env): FileDataServiceConfig {
   return {
-    techDocsPagesDir: path.join(API_ROOT, "data", techDocsDirName, "pages"),
-    ncJsonDir: path.join(API_ROOT, "data", ncDirName, "json"),
+    techDocsPagesDir: resolveCorpusPath(env, "tech_docs", "pages"),
+    ncJsonDir: resolveCorpusPath(env, "non_conformities", "json"),
     ataCodesPath: path.join(API_ROOT, "src", "ata_codes.json"),
   };
 }

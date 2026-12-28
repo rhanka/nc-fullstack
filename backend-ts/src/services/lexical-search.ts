@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
+import { resolveCorpusPath, type DataPathEnv } from "../data-paths.ts";
+
 const TOKEN_RE = /[a-z0-9]{2,}/g;
 
 export interface LexicalCorpusConfig {
@@ -13,19 +13,27 @@ export interface LexicalCorpusConfig {
   readonly dbPath: string;
 }
 
-export const TECH_DOCS_LEXICAL_CONFIG: LexicalCorpusConfig = {
-  name: "tech_docs",
-  sourceRoot: path.join(API_ROOT, "data", "a220-tech-docs", "ocr"),
-  fileGlobSuffix: ".md",
-  dbPath: path.join(API_ROOT, "data", "a220-tech-docs", "lexical", "fts.sqlite3"),
-};
+export function getTechDocsLexicalConfig(env: DataPathEnv = process.env): LexicalCorpusConfig {
+  return {
+    name: "tech_docs",
+    sourceRoot: resolveCorpusPath(env, "tech_docs", "ocr"),
+    fileGlobSuffix: ".md",
+    dbPath: resolveCorpusPath(env, "tech_docs", "lexical", "fts.sqlite3"),
+  };
+}
 
-export const NC_LEXICAL_CONFIG: LexicalCorpusConfig = {
-  name: "non_conformities",
-  sourceRoot: path.join(API_ROOT, "data", "a220-non-conformities", "md"),
-  fileGlobSuffix: ".md",
-  dbPath: path.join(API_ROOT, "data", "a220-non-conformities", "lexical", "fts.sqlite3"),
-};
+export function getNcLexicalConfig(env: DataPathEnv = process.env): LexicalCorpusConfig {
+  return {
+    name: "non_conformities",
+    sourceRoot: resolveCorpusPath(env, "non_conformities", "md"),
+    fileGlobSuffix: ".md",
+    dbPath: resolveCorpusPath(env, "non_conformities", "lexical", "fts.sqlite3"),
+  };
+}
+
+export const TECH_DOCS_LEXICAL_CONFIG: LexicalCorpusConfig = getTechDocsLexicalConfig();
+
+export const NC_LEXICAL_CONFIG: LexicalCorpusConfig = getNcLexicalConfig();
 
 export function normalizeText(value: string): string {
   return value

@@ -61,6 +61,8 @@ export {
   NC_VECTOR_CONFIG,
   TECH_DOCS_VECTOR_CONFIG,
   getExactVectorStore,
+  getNcVectorConfig,
+  getTechDocsVectorConfig,
   hasVectorExport,
   searchDocumentsVector,
   searchNonConformitiesVector,

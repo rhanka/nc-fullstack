@@ -8,11 +8,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
+import { resolveCorpusDir } from "../data-paths.ts";
 
 const RAW_TECH_DOCS_CSV = "a220_tech_docs_content_prepared.csv.gz";
 export const CANONICAL_TECH_DOCS_CSV = "a220_tech_docs_content_canonical.csv.gz";
@@ -98,7 +96,7 @@ function canonicalAliasTargetDoc(doc: string): string | null {
 }
 
 export function getDefaultTechDocsCanonicalPaths(): PrepareTechDocsCanonicalOptions {
-  const root = path.join(API_ROOT, "data", TECH_DOCS_DIR);
+  const root = resolveCorpusDir(process.env, "tech_docs");
   const managedDatasetRoot = path.join(root, "managed_dataset");
   return {
     sourceFile: path.join(managedDatasetRoot, RAW_TECH_DOCS_CSV),

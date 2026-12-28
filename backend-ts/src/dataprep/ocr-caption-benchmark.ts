@@ -7,16 +7,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { resolveCorpusDir } from "../data-paths.ts";
 import {
   OpenAIImageCaptionClient,
   normalizeImageCaptionAnalysis,
   type ImageCaptionAnalysis,
   type ImageCaptionClient,
 } from "./ocr-tech-docs.ts";
-
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
 
 type OcrImage = {
   readonly id?: string;
@@ -214,7 +212,7 @@ function evenlyPick<T>(items: readonly T[], count: number): T[] {
 }
 
 export function getDefaultOcrCaptionBenchmarkPaths(): OcrCaptionBenchmarkPaths {
-  const root = path.join(API_ROOT, "data", TECH_DOCS_DIR);
+  const root = resolveCorpusDir(process.env, "tech_docs");
   const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
   return {
     ocrDir: path.join(root, "ocr"),
