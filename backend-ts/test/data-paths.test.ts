@@ -9,6 +9,7 @@ import {
   resolveCorpusDir,
   resolveCorpusPath,
   resolveDataRoot,
+  resolveLightweightMemoryDbPath,
 } from "../src/data-paths.ts";
 import { getNcVectorConfig, getTechDocsVectorConfig } from "../src/retrieval/vector-search.ts";
 import { getDefaultFileDataConfig } from "../src/services/file-data-service.ts";
@@ -122,4 +123,31 @@ test("getDefaultFileDataConfig honors an absolute NC_DIR from the environment", 
       }
     }
   }
+});
+
+test("resolveLightweightMemoryDbPath defaults under the resolved data root", () => {
+  assert.equal(
+    resolveLightweightMemoryDbPath({}),
+    path.join(getDefaultDataRoot(), "memory", "lightweight_memory.sqlite3"),
+  );
+  assert.equal(
+    resolveLightweightMemoryDbPath({ DATA_ROOT: "/data/volume" }),
+    "/data/volume/memory/lightweight_memory.sqlite3",
+  );
+});
+
+test("resolveLightweightMemoryDbPath honors an explicit override over DATA_ROOT", () => {
+  assert.equal(
+    resolveLightweightMemoryDbPath({
+      DATA_ROOT: "/data/volume",
+      LIGHTWEIGHT_MEMORY_DB_PATH: "/tmp/nc-memory/custom.sqlite3",
+    }),
+    "/tmp/nc-memory/custom.sqlite3",
+  );
+
+  const repoRoot = path.resolve(getDefaultDataRoot(), "..", "..");
+  assert.equal(
+    resolveLightweightMemoryDbPath({ LIGHTWEIGHT_MEMORY_DB_PATH: "tmp/memory.sqlite3" }),
+    path.join(repoRoot, "tmp", "memory.sqlite3"),
+  );
 });

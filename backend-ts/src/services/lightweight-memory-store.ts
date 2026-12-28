@@ -1,12 +1,9 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
+import { resolveLightweightMemoryDbPath } from "../data-paths.ts";
 import { buildMatchQuery } from "./lexical-search.ts";
-
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const DEFAULT_MEMORY_DB_PATH = path.join(API_ROOT, "data", "memory", "lightweight_memory.sqlite3");
 
 function utcNowIso(): string {
   return new Date().toISOString();
@@ -50,8 +47,9 @@ export interface EpisodicMemoryResult {
 export class LightweightMemoryStore {
   readonly dbPath: string;
 
-  constructor(dbPath: string = process.env.LIGHTWEIGHT_MEMORY_DB_PATH?.trim() || DEFAULT_MEMORY_DB_PATH) {
-    this.dbPath = dbPath;
+  constructor(dbPath?: string) {
+    const explicit = dbPath?.trim();
+    this.dbPath = explicit ? path.resolve(explicit) : resolveLightweightMemoryDbPath();
     mkdirSync(path.dirname(this.dbPath), { recursive: true });
     this.ensureSchema();
   }

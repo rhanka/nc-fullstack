@@ -5,6 +5,7 @@ export type DataPathEnv = Readonly<{
   DATA_ROOT?: string | undefined;
   TECH_DOCS_DIR?: string | undefined;
   NC_DIR?: string | undefined;
+  LIGHTWEIGHT_MEMORY_DB_PATH?: string | undefined;
 }>;
 
 export type DataCorpusName = "tech_docs" | "non_conformities";
@@ -58,4 +59,12 @@ export function resolveCorpusPath(
   ...segments: readonly string[]
 ): string {
   return path.join(resolveCorpusDir(env, corpus), ...segments);
+}
+
+export function resolveLightweightMemoryDbPath(env: DataPathEnv = process.env): string {
+  const explicit = trimmed(env.LIGHTWEIGHT_MEMORY_DB_PATH);
+  if (explicit) {
+    return path.isAbsolute(explicit) ? path.resolve(explicit) : path.resolve(REPO_ROOT, explicit);
+  }
+  return path.join(resolveDataRoot(env), "memory", "lightweight_memory.sqlite3");
 }

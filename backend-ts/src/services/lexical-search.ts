@@ -64,9 +64,33 @@ export function buildMatchQuery(value: string, operator: "AND" | "OR" = "AND"): 
   return tokens.map((token) => `${token}*`).join(` ${operator} `);
 }
 
-function connectFts(dbPath: string): DatabaseSync {
+function connectFts(dbPath: string, options: { readonly readOnly?: boolean } = {}): DatabaseSync {
+  if (options.readOnly) {
+    return new DatabaseSync(dbPath, { readOnly: true });
+  }
   mkdirSync(path.dirname(dbPath), { recursive: true });
   return new DatabaseSync(dbPath);
+}
+
+export function hasLexicalSchema(dbPath: string): boolean {
+  if (!existsSync(dbPath)) {
+    return false;
+  }
+  let db: DatabaseSync | null = null;
+  try {
+    db = connectFts(dbPath, { readOnly: true });
+    const rows = db
+      .prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name IN ('lexical_meta', 'lexical_documents')
+      `)
+      .all() as Array<{ name: string }>;
+    return rows.length === 2;
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
 }
 
 function ensureSchema(db: DatabaseSync): void {
@@ -183,6 +207,32 @@ export function ensureLexicalIndexExists(config: LexicalCorpusConfig): {
   readonly fingerprint: string | null;
   readonly rebuilt: boolean;
 } {
+  if (hasLexicalSchema(config.dbPath)) {
+    const readOnlyDb = connectFts(config.dbPath, { readOnly: true });
+    let documentCount = 0;
+    let fingerprint: string | null = null;
+    try {
+      const row = readOnlyDb.prepare(`SELECT COUNT(*) AS count FROM lexical_documents`).get() as {
+        count: number;
+      };
+      documentCount = row.count;
+      fingerprint = readMeta(readOnlyDb, "fingerprint");
+    } finally {
+      readOnlyDb.close();
+    }
+    if (documentCount > 0 || !existsSync(config.sourceRoot)) {
+      return {
+        corpus: config.name,
+        dbPath: config.dbPath,
+        sourceRoot: config.sourceRoot,
+        documentCount,
+        fingerprint,
+        rebuilt: false,
+      };
+    }
+    return rebuildLexicalIndex(config);
+  }
+
   const db = connectFts(config.dbPath);
   ensureSchema(db);
   const row = db.prepare(`SELECT COUNT(*) AS count FROM lexical_documents`).get() as { count: number };
@@ -237,8 +287,11 @@ export function searchLexicalCorpus(
     return [];
   }
 
-  const db = connectFts(config.dbPath);
-  ensureSchema(db);
+  const readOnly = hasLexicalSchema(config.dbPath);
+  const db = connectFts(config.dbPath, { readOnly });
+  if (!readOnly) {
+    ensureSchema(db);
+  }
   const fetchRows = (currentMatchQuery: string): Array<Record<string, unknown>> =>
     db.prepare(`
       SELECT
@@ -253,12 +306,16 @@ export function searchLexicalCorpus(
       LIMIT ?
     `).all(currentMatchQuery, options.limit ?? 10) as Array<Record<string, unknown>>;
 
-  let rows = fetchRows(matchQuery);
-  if (rows.length === 0 && tokenizeQuery(query).length > 1) {
-    matchQuery = buildMatchQuery(query, "OR");
+  let rows: Array<Record<string, unknown>>;
+  try {
     rows = fetchRows(matchQuery);
+    if (rows.length === 0 && tokenizeQuery(query).length > 1) {
+      matchQuery = buildMatchQuery(query, "OR");
+      rows = fetchRows(matchQuery);
+    }
+  } finally {
+    db.close();
   }
-  db.close();
 
   return rows.map((row, index) => ({
     doc: String(row.doc),
