@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -33,10 +33,23 @@ export interface PublishManifest {
   readonly entries: readonly PublishManifestEntry[];
 }
 
+export interface PublishCorpusConfig {
+  /** Absolute publisher-side corpus directory. */
+  readonly dir: string;
+  /** Corpus directory name published to S3 and recorded in the manifest. */
+  readonly name: string;
+}
+
 export interface PublishOptions {
   readonly sourceRoot: string;
+  /** Absolute publisher-side tech-docs corpus directory. */
   readonly techDocsDir: string;
+  /** Absolute publisher-side non-conformities corpus directory. */
   readonly ncDir: string;
+  /** Published tech-docs corpus name (manifest `techDocsDir`). */
+  readonly techDocsName: string;
+  /** Published non-conformities corpus name (manifest `ncDir`). */
+  readonly ncDirName: string;
   readonly dryRun: boolean;
   readonly manifestOut: string | null;
 }
@@ -50,24 +63,57 @@ type S3PublishEnv = Readonly<{
   S3_REGION?: string | undefined;
 }>;
 
+const TECH_DOCS_SUBPATHS = [
+  "lexical",
+  "ontology",
+  "pages",
+  "vector-export",
+  "wiki",
+  "knowledge-manifest.json",
+] as const;
+
+const NC_SUBPATHS = [
+  "json",
+  "lexical",
+  "ontology",
+  "vector-export",
+  "wiki",
+  "knowledge-manifest.json",
+] as const;
+
 export function requiredRuntimeEntries(
   techDocsDir: string,
   ncDir: string,
 ): readonly string[] {
   return [
-    `${techDocsDir}/lexical`,
-    `${techDocsDir}/ontology`,
-    `${techDocsDir}/pages`,
-    `${techDocsDir}/vector-export`,
-    `${techDocsDir}/wiki`,
-    `${techDocsDir}/knowledge-manifest.json`,
-    `${ncDir}/json`,
-    `${ncDir}/lexical`,
-    `${ncDir}/ontology`,
-    `${ncDir}/vector-export`,
-    `${ncDir}/wiki`,
-    `${ncDir}/knowledge-manifest.json`,
+    ...TECH_DOCS_SUBPATHS.map((subpath) => `${techDocsDir}/${subpath}`),
+    ...NC_SUBPATHS.map((subpath) => `${ncDir}/${subpath}`),
   ];
+}
+
+export interface RuntimeEntryUpload {
+  readonly relativePath: string;
+  readonly absolutePath: string;
+}
+
+export function runtimeEntryUploads(
+  techDocs: PublishCorpusConfig,
+  nc: PublishCorpusConfig,
+): readonly RuntimeEntryUpload[] {
+  const uploads: RuntimeEntryUpload[] = [];
+  for (const subpath of TECH_DOCS_SUBPATHS) {
+    uploads.push({
+      relativePath: `${techDocs.name}/${subpath}`,
+      absolutePath: path.join(techDocs.dir, subpath),
+    });
+  }
+  for (const subpath of NC_SUBPATHS) {
+    uploads.push({
+      relativePath: `${nc.name}/${subpath}`,
+      absolutePath: path.join(nc.dir, subpath),
+    });
+  }
+  return uploads;
 }
 
 export function normalizeS3Prefix(raw: string | undefined): string {
@@ -83,6 +129,45 @@ export function resolveCorpusName(rawValue: string | undefined, fallback: string
     return path.basename(path.resolve(raw));
   }
   return raw;
+}
+
+export function resolvePublishCorpusDir(
+  rawValue: string | undefined,
+  fallback: string,
+  sourceRoot: string,
+): PublishCorpusConfig {
+  const raw = rawValue?.trim() ?? "";
+  if (!raw) {
+    return { dir: path.join(sourceRoot, fallback), name: fallback };
+  }
+  if (path.isAbsolute(raw)) {
+    const dir = path.resolve(raw);
+    const name = path.basename(dir);
+    if (!name || name === "." || name === ".." || name === path.sep) {
+      throw new Error(`Invalid absolute corpus directory: ${raw}`);
+    }
+    return { dir, name };
+  }
+  const name = raw.split(path.sep).join("/").replace(/^\/+/u, "").replace(/\/+$/u, "");
+  const segments = name.split("/");
+  if (!name || segments.some((segment) => segment === ".." || segment === "")) {
+    throw new Error(`Invalid corpus directory name: ${raw}`);
+  }
+  return { dir: path.resolve(sourceRoot, raw), name };
+}
+
+function toPublishCorpusConfig(
+  value: string | PublishCorpusConfig,
+  fallback: string,
+  sourceRoot: string,
+): PublishCorpusConfig {
+  if (typeof value !== "string") {
+    if (!value.dir?.trim() || !value.name?.trim()) {
+      throw new Error("Invalid publish corpus configuration: dir and name are required");
+    }
+    return { dir: path.resolve(value.dir), name: value.name.trim() };
+  }
+  return resolvePublishCorpusDir(value, fallback, sourceRoot);
 }
 
 async function hashFile(filePath: string): Promise<{ sha256: string; bytes: number }> {
@@ -101,16 +186,15 @@ async function hashFile(filePath: string): Promise<{ sha256: string; bytes: numb
 }
 
 async function collectEntryFiles(
-  sourceRoot: string,
+  absolutePath: string,
   relativePath: string,
 ): Promise<readonly string[]> {
-  const absolutePath = path.join(sourceRoot, relativePath);
   const entryStat = await stat(absolutePath).catch(() => null);
   if (!entryStat) {
-    throw new Error(`Missing required runtime entry: ${relativePath} (under ${sourceRoot})`);
+    throw new Error(`Missing required runtime entry: ${relativePath} (looked for ${absolutePath})`);
   }
   if (entryStat.isFile()) {
-    return [relativePath];
+    return [absolutePath];
   }
   if (!entryStat.isDirectory()) {
     throw new Error(`Required runtime entry is neither a file nor a directory: ${relativePath}`);
@@ -128,36 +212,54 @@ async function collectEntryFiles(
       if (dirent.isDirectory()) {
         pending.push(childPath);
       } else if (dirent.isFile()) {
-        files.push(path.relative(sourceRoot, childPath).split(path.sep).join("/"));
+        files.push(childPath);
       }
     }
   }
   if (files.length === 0) {
     throw new Error(`Required runtime directory is empty: ${relativePath}`);
   }
+  files.sort((left, right) => left.localeCompare(right));
   return files;
 }
 
 export async function buildPublishManifest(
   sourceRoot: string,
-  techDocsDir: string,
-  ncDir: string,
+  techDocsDir: string | PublishCorpusConfig,
+  ncDir: string | PublishCorpusConfig,
   generatedAt: string = new Date().toISOString(),
 ): Promise<PublishManifest> {
+  const techCorpus = toPublishCorpusConfig(techDocsDir, DEFAULT_TECH_DOCS_DIR_NAME, sourceRoot);
+  const ncCorpus = toPublishCorpusConfig(ncDir, DEFAULT_NC_DIR_NAME, sourceRoot);
+  const corpora: readonly {
+    readonly config: PublishCorpusConfig;
+    readonly subpaths: readonly string[];
+  }[] = [
+    { config: techCorpus, subpaths: TECH_DOCS_SUBPATHS },
+    { config: ncCorpus, subpaths: NC_SUBPATHS },
+  ];
+
   const entries: PublishManifestEntry[] = [];
-  for (const relativePath of requiredRuntimeEntries(techDocsDir, ncDir)) {
-    const files = await collectEntryFiles(sourceRoot, relativePath);
-    for (const file of files) {
-      const { sha256, bytes } = await hashFile(path.join(sourceRoot, file));
-      entries.push({ path: file, sha256, bytes });
+  for (const { config, subpaths } of corpora) {
+    for (const subpath of subpaths) {
+      const relativePath = `${config.name}/${subpath}`;
+      const files = await collectEntryFiles(path.join(config.dir, subpath), relativePath);
+      for (const absoluteFile of files) {
+        const manifestPath = `${config.name}/${path
+          .relative(config.dir, absoluteFile)
+          .split(path.sep)
+          .join("/")}`;
+        const { sha256, bytes } = await hashFile(absoluteFile);
+        entries.push({ path: manifestPath, sha256, bytes });
+      }
     }
   }
   entries.sort((left, right) => left.path.localeCompare(right.path));
   return {
     version: 1,
     generatedAt,
-    techDocsDir,
-    ncDir,
+    techDocsDir: techCorpus.name,
+    ncDir: ncCorpus.name,
     sourceFileCount: entries.length,
     sourceBytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
     entries,
@@ -180,15 +282,26 @@ export function parsePublishOptions(
     strict: true,
   });
 
+  const sourceRoot = values["source-root"]
+    ? path.resolve(values["source-root"])
+    : resolveDataRoot(env);
+  const techCorpus = resolvePublishCorpusDir(
+    values["tech-docs-dir"]?.trim() || env.TECH_DOCS_DIR,
+    DEFAULT_TECH_DOCS_DIR_NAME,
+    sourceRoot,
+  );
+  const ncCorpus = resolvePublishCorpusDir(
+    values["nc-dir"]?.trim() || env.NC_DIR,
+    DEFAULT_NC_DIR_NAME,
+    sourceRoot,
+  );
+
   return {
-    sourceRoot: values["source-root"]
-      ? path.resolve(values["source-root"])
-      : resolveDataRoot(env),
-    techDocsDir:
-      values["tech-docs-dir"]?.trim() ||
-      resolveCorpusName(env.TECH_DOCS_DIR, DEFAULT_TECH_DOCS_DIR_NAME),
-    ncDir:
-      values["nc-dir"]?.trim() || resolveCorpusName(env.NC_DIR, DEFAULT_NC_DIR_NAME),
+    sourceRoot,
+    techDocsDir: techCorpus.dir,
+    ncDir: ncCorpus.dir,
+    techDocsName: techCorpus.name,
+    ncDirName: ncCorpus.name,
     dryRun: values["dry-run"] ?? false,
     manifestOut: values["manifest-out"] ? path.resolve(values["manifest-out"]) : null,
   };
@@ -198,6 +311,8 @@ function requireS3Env(env: S3PublishEnv): {
   endpoint: string;
   bucket: string;
   prefix: string;
+  accessKey: string;
+  secretKey: string;
 } {
   const missing = (
     [
@@ -216,6 +331,8 @@ function requireS3Env(env: S3PublishEnv): {
     endpoint: env.S3_ENDPOINT!.trim(),
     bucket: env.S3_BUCKET!.trim(),
     prefix: normalizeS3Prefix(env.S3_PREFIX),
+    accessKey: env.S3_ACCESS_KEY!.trim(),
+    secretKey: env.S3_SECRET_KEY!.trim(),
   };
 }
 
@@ -228,8 +345,9 @@ export function buildS3ChildEnv(
   const childEnv: NodeJS.ProcessEnv = { ...env };
   delete childEnv.AWS_PROFILE;
   delete childEnv.AWS_SHARED_CREDENTIALS_FILE;
-  childEnv.AWS_ACCESS_KEY_ID = accessKey;
-  childEnv.AWS_SECRET_ACCESS_KEY = secretKey;
+  delete childEnv.AWS_SESSION_TOKEN;
+  childEnv.AWS_ACCESS_KEY_ID = accessKey.trim();
+  childEnv.AWS_SECRET_ACCESS_KEY = secretKey.trim();
   const trimmedRegion = region?.trim();
   if (trimmedRegion) {
     childEnv.AWS_REGION = trimmedRegion;
@@ -237,9 +355,13 @@ export function buildS3ChildEnv(
   return childEnv;
 }
 
+export function buildS5CmdArgs(args: readonly string[]): string[] {
+  return ["--log", "error", ...args];
+}
+
 async function runS5Cmd(args: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
   try {
-    await execFileAsync("s5cmd", [...args], { env, maxBuffer: 10 * 1024 * 1024 });
+    await execFileAsync("s5cmd", buildS5CmdArgs(args), { env, maxBuffer: 10 * 1024 * 1024 });
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr?.trim() ?? "";
     const code = (error as { code?: unknown }).code;
@@ -266,8 +388,8 @@ export async function publishRuntimeData(
 ): Promise<PublishManifest> {
   const manifest = await buildPublishManifest(
     options.sourceRoot,
-    options.techDocsDir,
-    options.ncDir,
+    { dir: options.techDocsDir, name: options.techDocsName },
+    { dir: options.ncDir, name: options.ncDirName },
   );
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
@@ -285,16 +407,14 @@ export async function publishRuntimeData(
     return manifest;
   }
 
-  const { endpoint, bucket, prefix } = requireS3Env(env);
-  const childEnv = buildS3ChildEnv(
-    env,
-    env.S3_ACCESS_KEY!,
-    env.S3_SECRET_KEY!,
-    env.S3_REGION,
-  );
+  const { endpoint, bucket, prefix, accessKey, secretKey } = requireS3Env(env);
+  const childEnv = buildS3ChildEnv(env, accessKey, secretKey, env.S3_REGION);
 
-  for (const relativePath of requiredRuntimeEntries(options.techDocsDir, options.ncDir)) {
-    const absolutePath = path.join(options.sourceRoot, relativePath);
+  const uploads = runtimeEntryUploads(
+    { dir: options.techDocsDir, name: options.techDocsName },
+    { dir: options.ncDir, name: options.ncDirName },
+  );
+  for (const { relativePath, absolutePath } of uploads) {
     const entryStat = await stat(absolutePath);
     if (entryStat.isDirectory()) {
       await runS5Cmd(
@@ -310,17 +430,24 @@ export async function publishRuntimeData(
     console.log(`[publish] uploaded ${relativePath}`);
   }
 
-  let manifestPath = options.manifestOut;
-  if (!manifestPath) {
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "nc-publish-runtime-data-"));
-    manifestPath = path.join(tmpDir, "manifest.json");
+  let tmpDir: string | null = null;
+  try {
+    let manifestPath = options.manifestOut;
+    if (!manifestPath) {
+      tmpDir = await mkdtemp(path.join(os.tmpdir(), "nc-publish-runtime-data-"));
+      manifestPath = path.join(tmpDir, "manifest.json");
+    }
+    await mkdir(path.dirname(manifestPath), { recursive: true });
+    await writeFile(manifestPath, manifestJson, "utf8");
+    await runS5Cmd(
+      ["--endpoint-url", endpoint, "cp", manifestPath, s3Destination(bucket, prefix, "manifest.json")],
+      childEnv,
+    );
+  } finally {
+    if (tmpDir) {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   }
-  await mkdir(path.dirname(manifestPath), { recursive: true });
-  await writeFile(manifestPath, manifestJson, "utf8");
-  await runS5Cmd(
-    ["--endpoint-url", endpoint, "cp", manifestPath, s3Destination(bucket, prefix, "manifest.json")],
-    childEnv,
-  );
 
   const manifestSha256 = createHash("sha256").update(manifestJson, "utf8").digest("hex");
   console.log(
