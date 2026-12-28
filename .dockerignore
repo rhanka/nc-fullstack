@@ -5,6 +5,10 @@
 .deploy_output.json
 .deploy_output.log
 .env-root
+.env
+.env.*
+**/.env
+**/.env.*
 .DS_Store
 *.log
 tmp
