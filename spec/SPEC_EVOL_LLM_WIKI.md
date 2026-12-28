@@ -15,7 +15,7 @@ Cette couche ne doit pas:
 
 - remplacer les documents source
 - introduire un graphe complexe sans preuve d'utilité
-- dépendre de `graphify` par défaut
+- dépendre de `engram` par défaut
 - redonner un rôle central aux NC historiques fictives
 
 Cette couche doit:
@@ -43,7 +43,7 @@ Cette couche doit:
 
 - graphe de connaissances généraliste
 - clustering automatique ou communautés comme livrable principal
-- `graphify` en dépendance obligatoire
+- `engram` en dépendance obligatoire
 - pages canoniques pilotées par les NC historiques
 - taxonomie complète des symptômes, défauts et actions correctives
 
@@ -315,17 +315,17 @@ Le critère principal retenu est:
 
 - **meilleure contribution à l'analyse et à la résolution de problème**
 
-## Décision sur `graphify`
+## Décision sur `engram`
 
 Décision active:
 
-- `graphify` n'est pas retenu pour cette phase
-- `graphify` n'est pas requis pour la V0
+- `engram` n'est pas retenu pour cette phase
+- `engram` n'est pas requis pour la V0
 - la trajectoire active reste:
   - ontologie minimale
   - wiki compilé
   - vue `entities/wiki`
-- aucun lot technique ne doit introduire `graphify` tant qu'un besoin concret n'est pas démontré
+- aucun lot technique ne doit introduire `engram` tant qu'un besoin concret n'est pas démontré
 
 Seuil de réouverture:
 
@@ -356,7 +356,7 @@ Seuil de réouverture:
 
 ### `L6.5`
 
-- décision explicite `graphify: non pour cette phase`
+- décision explicite `engram: non pour cette phase`
 
 ### `L6.6`
 

@@ -168,7 +168,7 @@ Modal image:
 
 La zone actuelle `Related entities found in this answer` reste dans la fiche.
 
-V1 ne fait pas un graphe visuel. Elle ajoute une lecture par classes de voisinage, proche de l'intention graphify mais compatible avec l'UI actuelle:
+V1 ne fait pas un graphe visuel. Elle ajoute une lecture par classes de voisinage, proche de l'intention engram mais compatible avec l'UI actuelle:
 
 - `Same answer`: entites retrouvees dans la meme reponse
 - `Image-linked`: entites partageant au moins une image liee

@@ -79,11 +79,11 @@ Pourquoi offline:
 - parce qu'on veut un résultat versionnable et reproductible
 - parce qu'on ne veut pas payer cette logique sur chaque requête utilisateur
 
-Position sur `graphify`:
+Position sur `engram`:
 
-- `graphify` peut éventuellement aider plus tard à explorer, relier ou auditer les entités
-- `graphify` n'est pas la base de la V1 d'extraction
-- la V1 doit pouvoir produire l'ontologie et le wiki sans dépendre de `graphify`
+- `engram` peut éventuellement aider plus tard à explorer, relier ou auditer les entités
+- `engram` n'est pas la base de la V1 d'extraction
+- la V1 doit pouvoir produire l'ontologie et le wiki sans dépendre de `engram`
 
 ### 5. Artefacts de sortie V1
 
@@ -279,7 +279,7 @@ La phase est fermable seulement si:
 3. les identifiants `doc/chunk_id` restent compatibles au maximum
 4. aucun appel Python n'est requis dans la chaîne backend pour produire ces artefacts
 5. le rebuild complet offline est exécutable via commandes repo-locales
-6. la spec `LLM Wiki` reste satisfaite sans dépendre de `graphify`
+6. la spec `LLM Wiki` reste satisfaite sans dépendre de `engram`
 
 ## Risques connus
 
@@ -313,6 +313,6 @@ Réponse V1:
 
 - incrémental
 - HTML wiki
-- `graphify` requis
+- `engram` requis
 - enrichissement exhaustif symptômes / défauts / actions
 - extension du corpus au-delà du périmètre actuel

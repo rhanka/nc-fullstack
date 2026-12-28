@@ -28,7 +28,7 @@ Clarification importante par rapport aux itérations précédentes:
 - le moteur retrieval runtime actif est `export_exact`, pas `lancedb`
 - l'intégration `lancedb` a été retirée du runtime et du build
 - le dataprep n'est pas encore migré en TypeScript; c'est désormais une dette explicite
-- la prochaine couche "knowledge" ne doit pas supposer `graphify` par défaut
+- la prochaine couche "knowledge" ne doit pas supposer `engram` par défaut
 
 Conséquence:
 
@@ -37,7 +37,7 @@ Conséquence:
   - garder un seul moteur runtime simple autour de `vector-export + SQLite FTS5 + RRF`
   - migrer le dataprep en TypeScript
   - décider la valeur d'un `LLM Wiki` sur le même corpus
-  - traiter `graphify` comme option différée, pas comme prérequis
+  - traiter `engram` comme option différée, pas comme prérequis
 
 ## Etat actuel observé
 
@@ -625,7 +625,7 @@ Sur `nc-fullstack`, cette couche peut apporter quatre gains concrets:
    - un wiki donne un support stable pour enrichir ou corriger la connaissance plus tard
    - ce support peut rester simple: markdown compilé + liens + métadonnées
 
-#### Pourquoi l'ontologie semble plus utile que `graphify` à ce stade
+#### Pourquoi l'ontologie semble plus utile que `engram` à ce stade
 
 L'utilité immédiate n'est probablement pas un graphe "joli" ou un clustering automatique.
 L'utilité immédiate, c'est une ontologie métier minimale qui dise explicitement:
@@ -641,7 +641,7 @@ L'utilité immédiate, c'est une ontologie métier minimale qui dise expliciteme
 Autrement dit:
 
 - l'ontologie répond à un besoin métier direct
-- `graphify` ne devient utile que s'il aide réellement à:
+- `engram` ne devient utile que s'il aide réellement à:
   - extraire cette structure
   - explorer les liens
   - auditer les trous ou communautés de concepts
@@ -650,7 +650,7 @@ Donc, à ce stade:
 
 - **oui** à une ontologie minimale orientée A220 / ATA / pièces / zones
 - **oui** à un `LLM Wiki` si cette ontologie peut améliorer retrieval et synthèse
-- **non pas encore** à un engagement ferme sur `graphify`
+- **non pas encore** à un engagement ferme sur `engram`
 
 #### Recommandation active
 
@@ -665,7 +665,7 @@ La recommandation active devient:
    - `RRF`
 4. ontologie minimale métier
 5. `LLM Wiki` compilé sur le même dataset
-6. décision séparée et différée sur `graphify`
+6. décision séparée et différée sur `engram`
 
 #### Vue retrieval cible pendant l'analyse `000` puis `001`
 
@@ -737,7 +737,7 @@ Conséquence frontend:
 - Non à tout pivot backend vers Vercel; le backend reasoning reste séparé et piloté via OpenAI côté serveur.
 - Oui à une base RAG sobre `vector-export + SQLite FTS5 + RRF`, sur laquelle un `LLM Wiki` pourra être ajouté.
 - Oui à une ontologie minimale métier si elle améliore le rewrite, le retrieval et la synthèse.
-- Non à un engagement immédiat sur `graphify`; décision différée jusqu'à preuve d'utilité au-delà de l'ontologie et du wiki.
+- Non à un engagement immédiat sur `engram`; décision différée jusqu'à preuve d'utilité au-delà de l'ontologie et du wiki.
 - Oui à une migration backend TypeScript, mais conduite de manière incrémentale et contract-first.
 - Oui à une montée en TypeScript du frontend sur la zone chat et les contrats partagés.
 - Oui à une projection forte de l'API et à plus de tests pendant la bascule structurelle.
@@ -790,9 +790,9 @@ Arbitrages utilisateur désormais retenus avant `L6.3+`:
 6. **Critère de succès principal**
    - le wiki doit améliorer la contribution à l'analyse et à la résolution de problème
 
-7. **Position de `graphify`**
-   - l'utilité de `graphify` n'est pas démontrée à ce stade
-   - `graphify` n'est pas retenu pour cette phase
+7. **Position de `engram`**
+   - l'utilité de `engram` n'est pas démontrée à ce stade
+   - `engram` n'est pas retenu pour cette phase
    - la trajectoire active reste:
      - une ontologie minimale
      - un wiki compilé
@@ -805,5 +805,5 @@ Arbitrages utilisateur désormais retenus avant `L6.3+`:
 
 ## Questions ciblées pour la prochaine itération
 
-La prochaine itération ne doit pas démarrer directement par `graphify`.
+La prochaine itération ne doit pas démarrer directement par `engram`.
 La prochaine exécution doit démarrer par `L6.3`, c'est-à-dire la migration du dataprep vers TypeScript à partir du cadre défini dans `SPEC_EVOL_LLM_WIKI.md`.
