@@ -5,7 +5,8 @@ everything that runs in the cluster, in the `k8s-ops` repository under
 `tenants/nc-fullstack`:
 
 - the Deployment (init container running `s5cmd`, `DATA_ROOT` env, shared
-  `emptyDir` volume populated at pod start),
+  data volume populated at pod start; in production k8s-ops backs it
+  with a data PVC cache, see below),
 - the Service and the NetworkPolicy,
 - the scale-to-zero setup (KEDA owns the replica count),
 - the runtime Secret `nc-chatbot-api-secrets`.
@@ -13,6 +14,21 @@ everything that runs in the cluster, in the `k8s-ops` repository under
 Nothing from this repo is applied to the cluster. The CD workflow
 (`.github/workflows/deploy-k8s.yml`) only publishes the data-free API
 image and points the existing Deployment at it.
+
+## Cluster contract names
+
+- Namespace: `nc-fullstack`
+- Deployment: `nc-chatbot-api`
+- API container: `api`
+- Runtime Secret (owned by k8s-ops): `nc-chatbot-api-secrets`
+- GitHub secret consumed by the CD workflow:
+  `K8S_TENANT_ADMIN_KUBECONFIG_B64` (base64 tenant-admin kubeconfig;
+  the workflow maps it to the `KUBECONFIG_B64` env alias and never
+  echoes it)
+- Data volume: k8s-ops uses a data PVC cache for the corpora volume
+  in production. The API container only sees the mount at
+  `DATA_ROOT`; cache state and any re-download on cold start are
+  owned by k8s-ops.
 
 ## Image
 
