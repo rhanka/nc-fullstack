@@ -31,14 +31,14 @@ env:
   K8S_DEPLOYMENT: nc-chatbot-api
   K8S_CONTAINER: api
   API_PUBLIC_URL: https://nc-api.sent-tech.ca
-  # kubectl v1.31.14, a patched 1.31.x release (latest from dl.k8s.io
-  # release/stable-1.31.txt; no cluster version is documented in this
-  # repo). Expected SHA-256 per arch pinned from the dl.k8s.io
-  # v1.31.14 linux checksum files at pin time; the install step
-  # verifies the binary against these pins, not a runtime fetch.
-  KUBECTL_VERSION: v1.31.14
-  KUBECTL_SHA256_AMD64: 8791ec7c8966b61420d55103a5fb948de9f0ca3d7306d789734975ad9704bdb0
-  KUBECTL_SHA256_ARM64: 3abb0c2d7121e1833831f56fd857a93de386e76d14b64baf86220d0afe495209
+  # kubectl v1.36.6, matching the cluster server version (v1.36.6,
+  # read 29/12). Expected SHA-256 per arch pinned from the official
+  # dl.k8s.io v1.36.6 linux checksum files, verified against the
+  # downloaded binaries at pin time; the install step verifies
+  # the binary against these pins, not a runtime fetch.
+  KUBECTL_VERSION: v1.36.6
+  KUBECTL_SHA256_AMD64: 29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634
+  KUBECTL_SHA256_ARM64: 35507ef408c3d38849e5d3203e18f8e861db822aa664101a9ced0869edd06046
 
 permissions: {}
 
@@ -158,7 +158,7 @@ jobs:
 
       - name: Configure kubeconfig
         env:
-          KUBECONFIG_B64: ${{ secrets.K8S_TENANT_ADMIN_KUBECONFIG_B64 }}
+          KUBECONFIG_B64: ${{ secrets.K8S_CI_KUBECONFIG_B64 }}
         run: |
           if [ -z "$KUBECONFIG_B64" ]; then
             echo "Kubeconfig secret is not set" >&2

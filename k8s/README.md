@@ -22,9 +22,14 @@ image and points the existing Deployment at it.
 - API container: `api`
 - Runtime Secret (owned by k8s-ops): `nc-chatbot-api-secrets`
 - GitHub secret consumed by the CD workflow:
-  `K8S_TENANT_ADMIN_KUBECONFIG_B64` (base64 tenant-admin kubeconfig;
-  the workflow maps it to the `KUBECONFIG_B64` env alias and never
-  echoes it)
+  `K8S_CI_KUBECONFIG_B64` (base64 kubeconfig for the dedicated
+  ServiceAccount `nc-ci-deployer`, limited to get/patch/watch on
+  deployments and get/list/watch on replicasets and pods in
+  namespace `nc-fullstack`; the workflow maps it to the
+  `KUBECONFIG_B64` env alias and never echoes it)
+- Rotation of `K8S_CI_KUBECONFIG_B64`: the k8s team rotates it
+  every 90 days, and immediately on suspected leak, updating the
+  GitHub secret with the new kubeconfig for `nc-ci-deployer`.
 - Data volume: k8s-ops uses a data PVC cache for the corpora volume
   in production. The API container only sees the mount at
   `DATA_ROOT`; cache state and any re-download on cold start are

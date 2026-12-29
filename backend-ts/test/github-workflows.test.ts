@@ -83,20 +83,20 @@ test("Kubernetes deploy workflow keeps minimal permissions on every job", () => 
 });
 
 test("Kubernetes deploy workflow installs kubectl with checksum verification and a never-echoed kubeconfig", () => {
-  assert.match(deployK8sWorkflow, /KUBECTL_VERSION:\s*v1\.31\.14/);
-  assert.doesNotMatch(deployK8sWorkflow, /KUBECTL_VERSION:\s*v1\.31\.0/);
-  assert.ok(deployK8sWorkflow.includes("8791ec7c8966b61420d55103a5fb948de9f0ca3d7306d789734975ad9704bdb0"), "pinned amd64 kubectl SHA-256 missing");
-  assert.ok(deployK8sWorkflow.includes("3abb0c2d7121e1833831f56fd857a93de386e76d14b64baf86220d0afe495209"), "pinned arm64 kubectl SHA-256 missing");
+  assert.match(deployK8sWorkflow, /KUBECTL_VERSION:\s*v1\.36\.6/);
+  assert.doesNotMatch(deployK8sWorkflow, /KUBECTL_VERSION:\s*v1\.36\.0/);
+  assert.ok(deployK8sWorkflow.includes("29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634"), "pinned amd64 kubectl SHA-256 missing");
+  assert.ok(deployK8sWorkflow.includes("35507ef408c3d38849e5d3203e18f8e861db822aa664101a9ced0869edd06046"), "pinned arm64 kubectl SHA-256 missing");
   assert.doesNotMatch(deployK8sWorkflow, /kubectl\.sha256/, "checksum must be pinned in the workflow, not fetched at runtime");
   assert.match(deployK8sWorkflow, /sha256sum --check/);
-  assert.match(deployK8sWorkflow, /KUBECONFIG_B64:\s+\$\{\{\s*secrets\.K8S_TENANT_ADMIN_KUBECONFIG_B64\s*\}\}/);
-  assert.equal((deployK8sWorkflow.match(/secrets\.K8S_TENANT_ADMIN_KUBECONFIG_B64/g) ?? []).length, 1);
+  assert.match(deployK8sWorkflow, /KUBECONFIG_B64:\s+\$\{\{\s*secrets\.K8S_CI_KUBECONFIG_B64\s*\}\}/);
+  assert.equal((deployK8sWorkflow.match(/secrets\.K8S_CI_KUBECONFIG_B64/g) ?? []).length, 1);
   assert.match(deployK8sWorkflow, /printf '%s' "\$KUBECONFIG_B64" \| tr -d /);
   assert.ok(deployK8sWorkflow.includes("[:space:]"), "kubeconfig base64 must strip whitespace before decode");
   assertBefore("umask 077", "base64 --decode", deployK8sWorkflow);
   assertBefore("tr -d '[:space:]'", "base64 --decode", deployK8sWorkflow);
   assert.doesNotMatch(deployK8sWorkflow, /echo[^\n]*KUBECONFIG_B64/);
-  assert.doesNotMatch(deployK8sWorkflow, /echo[^\n]*K8S_TENANT_ADMIN_KUBECONFIG_B64/);
+  assert.doesNotMatch(deployK8sWorkflow, /echo[^\n]*K8S_CI_KUBECONFIG_B64/);
 });
 
 test("Kubernetes deploy workflow pins third-party actions to full commit SHAs", () => {
