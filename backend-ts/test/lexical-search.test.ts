@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import {
   buildMatchQuery,
+  ensureLexicalIndexExists,
+  hasLexicalSchema,
   rebuildLexicalIndex,
   searchLexicalCorpus,
   type LexicalCorpusConfig,
@@ -46,6 +48,50 @@ test("searchLexicalCorpus rebuilds and returns ranked matches", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0]?.doc, "ATA-56-demo.md");
   assert.equal(results[0]?.lexical_rank, 1);
+});
+
+test("hasLexicalSchema is false without creating a missing database, true after a rebuild", () => {
+  const corpus = createCorpus();
+  assert.equal(hasLexicalSchema(corpus.dbPath), false);
+  assert.equal(existsSync(corpus.dbPath), false);
+
+  rebuildLexicalIndex(corpus);
+  assert.equal(hasLexicalSchema(corpus.dbPath), true);
+});
+
+test("searchLexicalCorpus reads a populated index from a read-only database location", () => {
+  const corpus = createCorpus();
+  rebuildLexicalIndex(corpus);
+  const dbDir = path.dirname(corpus.dbPath);
+  try {
+    chmodSync(corpus.dbPath, 0o444);
+    chmodSync(dbDir, 0o555);
+
+    const summary = ensureLexicalIndexExists(corpus);
+    assert.equal(summary.documentCount, 2);
+    assert.equal(summary.rebuilt, false);
+
+    const results = searchLexicalCorpus(corpus, "windshield rivet", { limit: 5 });
+    assert.equal(results.length, 1);
+    assert.equal(results[0]?.doc, "ATA-56-demo.md");
+  } finally {
+    chmodSync(dbDir, 0o755);
+    chmodSync(corpus.dbPath, 0o644);
+  }
+});
+
+test("searchLexicalCorpus serves a populated index after the source root is removed", () => {
+  const corpus = createCorpus();
+  rebuildLexicalIndex(corpus);
+  rmSync(corpus.sourceRoot, { recursive: true, force: true });
+
+  const summary = ensureLexicalIndexExists(corpus);
+  assert.equal(summary.documentCount, 2);
+  assert.equal(summary.rebuilt, false);
+
+  const results = searchLexicalCorpus(corpus, "windshield rivet", { limit: 5 });
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.doc, "ATA-56-demo.md");
 });
 
 test("searchLexicalCorpus returns empty results when source root is absent and index is empty", () => {

@@ -8,11 +8,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
+import { resolveCorpusDir } from "../data-paths.ts";
 
 export const IMAGE_CAPTION_SCHEMA_VERSION = "a220_image_caption_v1";
 
@@ -708,7 +706,7 @@ function buildRowsForPage(
 }
 
 export function getDefaultOcrTechDocsPaths(): BuildPreparedTechDocsCsvOptions {
-  const root = path.join(API_ROOT, "data", TECH_DOCS_DIR);
+  const root = resolveCorpusDir(process.env, "tech_docs");
   return {
     pagesDir: path.join(root, "pages"),
     ocrDir: path.join(root, "ocr"),

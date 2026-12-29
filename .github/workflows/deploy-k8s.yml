@@ -1,0 +1,233 @@
+name: Deploy API to Kubernetes
+
+# Publishes the data-free API image to GHCR (public) under an immutable
+# git-SHA tag, proves the image contains no runtime data, then rolls the
+# existing Kubernetes Deployment to the new image with `kubectl set image`.
+#
+# The Deployment (init container, DATA_ROOT, data PVC cache), Service,
+# NetworkPolicy, scale-to-zero setup and runtime Secret are owned by the
+# k8s team in k8s-ops (tenants/nc-fullstack). This workflow never applies
+# manifests and never creates or modifies any Secret. See k8s/README.md.
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'ui/**'
+      - 'backend-ts/**'
+      - 'shared/**'
+      - 'api/src/**'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - 'Makefile'
+      - '.github/workflows/deploy-k8s.yml'
+      - '.github/workflows/deploy-ui.yml'
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: ghcr.io/rhanka/nc-fullstack-api
+  K8S_NAMESPACE: nc-fullstack
+  K8S_DEPLOYMENT: nc-chatbot-api
+  K8S_CONTAINER: api
+  API_PUBLIC_URL: https://nc-api.sent-tech.ca
+  # kubectl v1.36.6, matching the cluster server version (v1.36.6,
+  # read 29/12). Expected SHA-256 per arch pinned from the official
+  # dl.k8s.io v1.36.6 linux checksum files, verified against the
+  # downloaded binaries at pin time; the install step verifies
+  # the binary against these pins, not a runtime fetch.
+  KUBECTL_VERSION: v1.36.6
+  KUBECTL_SHA256_AMD64: 29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634
+  KUBECTL_SHA256_ARM64: 35507ef408c3d38849e5d3203e18f8e861db822aa664101a9ced0869edd06046
+
+permissions: {}
+
+concurrency:
+  group: deploy-k8s-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, verify and publish API image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+      image_digest: ${{ steps.push.outputs.image_digest }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (GitHub API: actions/checkout tags/v4.4.0)
+
+      - name: Compute immutable image tag
+        id: tag
+        run: echo "image_tag=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0 (GitHub API: docker/setup-buildx-action tags/v3.12.0)
+
+      - name: Build API image locally
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          docker buildx build --load \
+            --tag "${IMAGE_NAME}:${IMAGE_TAG}" \
+            --file backend-ts/Dockerfile .
+
+      # The image must stay private until this proof passes: fail the job
+      # (and publish nothing) if any runtime corpus file slipped in. The
+      # scan covers the whole filesystem (not just /app, so a copy to the
+      # /data mount path is caught too), pruning /proc, /sys and /dev.
+      # It only sees the merged filesystem, so also bound the total
+      # image size: a deleted-but-kept layer holding the ~3.5 GB corpora
+      # would still blow the bound.
+      - name: Verify image contains no runtime data
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          hits="$(docker run --rm --entrypoint sh "${IMAGE_NAME}:${IMAGE_TAG}" -c '
+            find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o \( -path /data -o -path "/data/*" -o -path "*/api/data*" -o -name "a220-tech-docs*" -o -name "a220-non-conformities*" -o -name "knowledge-manifest.json" -o -name "vector-export*" -o -name "runtime-bundles*" -o -name "*.sqlite*" -o -name "*.tar.zst" \) -print
+          ')"
+          if [ -n "$hits" ]; then
+            echo "Runtime data found in image, refusing to publish:" >&2
+            echo "$hits" >&2
+            exit 1
+          fi
+          image_size="$(docker image inspect --format '{{.Size}}' "${IMAGE_NAME}:${IMAGE_TAG}")"
+          if [ "$image_size" -gt 2147483648 ]; then
+            echo "Image size ${image_size} bytes exceeds the 2 GiB data-free bound, refusing to publish" >&2
+            exit 1
+          fi
+          echo "No runtime data in image."
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0 (GitHub API: docker/login-action tags/v3.7.0)
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push API image to GHCR
+        id: push
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          push_output="$(docker push "${IMAGE_NAME}:${IMAGE_TAG}")"
+          echo "$push_output"
+          digest="$(printf '%s\n' "$push_output" | sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' | tail -n 1)"
+          if [ -z "$digest" ]; then
+            echo "Could not determine pushed image digest" >&2
+            exit 1
+          fi
+          echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### API image published"
+            echo ""
+            echo "- Image: \`${IMAGE_NAME}:${IMAGE_TAG}\`"
+            echo "- Digest: \`${digest}\`"
+            echo "- Reference: \`${IMAGE_NAME}:${IMAGE_TAG}@${digest}\`"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo ""
+            echo "Bump k8s-ops (tenants/nc-fullstack) main to tag \`${IMAGE_TAG}\` so main reflects production."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy API to Kubernetes (nc-fullstack)
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - name: Install kubectl (pinned checksum verified)
+        run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) arch=amd64; expected_sha256="$KUBECTL_SHA256_AMD64" ;;
+            aarch64|arm64) arch=arm64; expected_sha256="$KUBECTL_SHA256_ARM64" ;;
+            *) echo "Unsupported runner architecture: $arch" >&2; exit 1 ;;
+          esac
+          base="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${arch}"
+          curl -sfLO "${base}/kubectl"
+          printf '%s  %s\n' "$expected_sha256" "kubectl" | sha256sum --check
+          chmod +x kubectl
+          sudo mv kubectl /usr/local/bin/kubectl
+          kubectl version --client
+
+      - name: Configure kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.K8S_CI_KUBECONFIG_B64 }}
+        run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "Kubeconfig secret is not set" >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KUBECONFIG_B64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/kubeconfig"
+          chmod 600 "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Capture previous image
+        id: previous
+        run: |
+          previous_image="$(kubectl -n "$K8S_NAMESPACE" get deployment "$K8S_DEPLOYMENT" -o json | jq -r --arg container "$K8S_CONTAINER" '.spec.template.spec.containers[] | select(.name == $container) | .image')"
+          if [ -z "$previous_image" ] || [ "$previous_image" = "null" ]; then
+            echo "Could not read current image of deployment/${K8S_DEPLOYMENT} container ${K8S_CONTAINER}" >&2
+            exit 1
+          fi
+          echo "Previous image: $previous_image"
+          echo "previous_image=$previous_image" >> "$GITHUB_OUTPUT"
+
+      # Only the image changes here. Replica count belongs to the
+      # scale-to-zero setup owned by the k8s team, so never scale here.
+      - name: Roll out new image
+        env:
+          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+          IMAGE_DIGEST: ${{ needs.build.outputs.image_digest }}
+        run: |
+          kubectl -n "$K8S_NAMESPACE" set image "deployment/$K8S_DEPLOYMENT" \
+            "${K8S_CONTAINER}=${IMAGE_NAME}:${IMAGE_TAG}@${IMAGE_DIGEST}"
+          kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=600s
+
+      - name: Smoke deployed API
+        run: |
+          set -o pipefail
+          # First request may wake the pod from scale-to-zero while the
+          # init container downloads the ~3.5 GB corpora into the data
+          # volume, so retry until a 600s deadline aligned with the
+          # rollout timeout instead of a fixed attempt count. The last
+          # HTTP status and body are logged on failure (cold-start
+          # 502/503s from KEDA or ingress are expected meanwhile).
+          deadline=$(( $(date +%s) + 600 ))
+          last_status="none"
+          last_body=""
+          attempt=0
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            attempt=$(( attempt + 1 ))
+            body_file="$(mktemp)"
+            http_code="$(curl -sS -o "$body_file" -w '%{http_code}' --connect-timeout 10 --max-time 30 "${API_PUBLIC_URL}/ping" || true)"
+            last_status="${http_code:-curl_error}"
+            last_body="$(cat "$body_file")"
+            rm -f "$body_file"
+            if [ "$http_code" = "200" ] && printf '%s' "$last_body" | jq -e '.status == "ok" and (.retrieval.corpora | length == 2 and all(.exportReady == true))' >/dev/null; then
+              echo "Smoke test passed on attempt ${attempt}."
+              exit 0
+            fi
+            echo "Smoke attempt ${attempt} failed (HTTP ${last_status}); retrying..."
+            sleep 15
+          done
+          echo "Smoke test failed before the deadline. Last HTTP status: ${last_status}" >&2
+          echo "Last response body: ${last_body}" >&2
+          exit 1
+
+      - name: Roll back on failure
+        if: ${{ failure() && steps.previous.outputs.previous_image != '' }}
+        env:
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.previous_image }}
+        run: |
+          echo "Rolling back deployment/${K8S_DEPLOYMENT} to ${PREVIOUS_IMAGE}"
+          kubectl -n "$K8S_NAMESPACE" set image "deployment/$K8S_DEPLOYMENT" \
+            "${K8S_CONTAINER}=${PREVIOUS_IMAGE}"
+          kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=600s

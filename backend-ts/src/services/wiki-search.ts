@@ -1,11 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { resolveCorpusPath, type DataPathEnv } from "../data-paths.ts";
 import { tokenizeQuery } from "./lexical-search.ts";
-
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
 
 export interface WikiSearchConfig {
   readonly indexPath: string;
@@ -39,9 +35,13 @@ export interface WikiSearchDebug {
   readonly queryTokens: readonly string[];
 }
 
-export const ENTITIES_WIKI_CONFIG: WikiSearchConfig = {
-  indexPath: path.join(API_ROOT, "data", TECH_DOCS_DIR, "wiki", "index.json"),
-};
+export function getEntitiesWikiConfig(env: DataPathEnv = process.env): WikiSearchConfig {
+  return {
+    indexPath: resolveCorpusPath(env, "tech_docs", "wiki", "index.json"),
+  };
+}
+
+export const ENTITIES_WIKI_CONFIG: WikiSearchConfig = getEntitiesWikiConfig();
 
 function loadWikiIndex(config: WikiSearchConfig): readonly WikiIndexEntry[] {
   if (!existsSync(config.indexPath)) {

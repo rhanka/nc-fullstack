@@ -1,8 +1,8 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
+import { resolveCorpusPath, type DataPathEnv } from "../data-paths.ts";
+
 const SCAN_BUFFER_BYTES = 8 * 1024 * 1024;
 
 export type VectorCorpusName = "tech_docs" | "non_conformities";
@@ -36,27 +36,23 @@ export interface VectorSearchResult extends VectorSearchItem {
   readonly vector_rank: number;
 }
 
-export const TECH_DOCS_VECTOR_CONFIG: VectorCorpusConfig = {
-  corpus: "tech_docs",
-  manifestPath: path.join(
-    API_ROOT,
-    "data",
-    process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs",
-    "vector-export",
-    "manifest.json",
-  ),
-};
+export function getTechDocsVectorConfig(env: DataPathEnv = process.env): VectorCorpusConfig {
+  return {
+    corpus: "tech_docs",
+    manifestPath: resolveCorpusPath(env, "tech_docs", "vector-export", "manifest.json"),
+  };
+}
 
-export const NC_VECTOR_CONFIG: VectorCorpusConfig = {
-  corpus: "non_conformities",
-  manifestPath: path.join(
-    API_ROOT,
-    "data",
-    process.env.NC_DIR?.trim() || "a220-non-conformities",
-    "vector-export",
-    "manifest.json",
-  ),
-};
+export function getNcVectorConfig(env: DataPathEnv = process.env): VectorCorpusConfig {
+  return {
+    corpus: "non_conformities",
+    manifestPath: resolveCorpusPath(env, "non_conformities", "vector-export", "manifest.json"),
+  };
+}
+
+export const TECH_DOCS_VECTOR_CONFIG: VectorCorpusConfig = getTechDocsVectorConfig();
+
+export const NC_VECTOR_CONFIG: VectorCorpusConfig = getNcVectorConfig();
 
 type TopEntry = {
   readonly rowIndex: number;

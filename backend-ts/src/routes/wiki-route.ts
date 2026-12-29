@@ -2,10 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const API_ROOT = fileURLToPath(new URL("../../../api/", import.meta.url));
-const TECH_DOCS_DIR = process.env.TECH_DOCS_DIR?.trim() || "a220-tech-docs";
+import { resolveCorpusPath } from "../data-paths.ts";
 
 export interface WikiRouteResult {
   readonly statusCode: number;
@@ -24,7 +22,7 @@ export interface WikiRouteOptions {
 }
 
 function defaultWikiRoot(): string {
-  return path.join(API_ROOT, "data", TECH_DOCS_DIR, "wiki");
+  return resolveCorpusPath(process.env, "tech_docs", "wiki");
 }
 
 function normalizeWikiPath(rawPath: string): string {
