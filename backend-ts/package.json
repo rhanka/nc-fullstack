@@ -9,8 +9,8 @@
   "scripts": {
     "start": "node --experimental-strip-types src/server.ts",
     "dev": "node --experimental-strip-types --watch src/server.ts",
-    "test": "node --experimental-strip-types --test test/*.test.ts",
-    "smoke": "node --experimental-strip-types --test test/smoke.test.ts",
+    "test": "node --experimental-strip-types --test-concurrency=2 --test test/*.test.ts",
+    "smoke": "node --experimental-strip-types --test-concurrency=2 --test test/smoke.test.ts",
     "contracts:check": "node --experimental-strip-types scripts/validate-contracts.ts",
     "review:routing": "node --experimental-strip-types scripts/review-routing-decisions.ts",
     "dataprep:prepare-tech-docs": "node --experimental-strip-types scripts/prepare_tech_docs_dataset.ts",
