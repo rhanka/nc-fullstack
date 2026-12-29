@@ -7,8 +7,10 @@ covered here beyond the contract in section 5.
 ## 1. Decision summary
 
 The production API image (`backend-ts/Dockerfile`, final stage) is a public
-image with no runtime corpus baked in. The runtime corpora (about 1.1 GB) are
-published to an OVH S3 bucket. At pod start, an init container running `s5cmd`
+image with no runtime corpus baked in. The runtime corpora (3.5 GB:
+3,490,633,185 bytes in 29,562 files; first publication
+`s3://nc-fullstack-data/v20261228/`) are published to an OVH S3 bucket. At pod
+start, an init container running `s5cmd`
 downloads the published prefix into a shared pod volume, verifies it against a
 sha256 manifest, and only then does the Node API container start and read the
 corpora from that volume.
@@ -227,12 +229,15 @@ Without that override, the first memory write fails on a read-only mount.
 
 ## 6. Cold-start cost
 
-Every new pod downloads the full published corpora once (about 1.1 GB) in its
-init container and writes them to the shared volume. Pod startup latency is
-therefore dominated by this download and write; rollouts and scale-outs pay
-the cost per pod. A container restart inside an existing pod reuses the
-volume and does not re-download. Size the volume and init-container resources
-for the full corpora plus headroom (recommend at least 2 GiB of volume space).
+In production, the k8s team uses a persistent 5 Gi PVC cache for the
+shared volume: the init container syncs the immutable prefix with a
+marker, so a cold start only re-downloads the full published corpora
+(3.5 GB) when the prefix changes. Pod startup latency is therefore
+dominated by this download and write only on a prefix change or a cold
+cache; rollouts and scale-outs on an unchanged prefix reuse the cached
+volume. A container restart inside an existing pod reuses the volume
+and does not re-download. Size the volume and init-container resources
+for the full corpora plus headroom (the production PVC cache is 5 Gi).
 
 ## 7. Publishing the corpora
 
@@ -298,7 +303,8 @@ immutable, because `s5cmd cp` never deletes superseded objects.
 4. Pick the init container image: it must contain `s5cmd` and support the
    manifest check in section 5.2.
 5. Size the shared volume and init-container CPU/memory/network allowance
-   for a full 1.1 GB download per cold start (section 6).
+   for a full 3.5 GB download when the prefix changes (persistent 5 Gi
+   PVC cache, section 6).
 6. Confirm whether the deployment needs `S3_REGION` in the init container.
 7. Confirm the read-only `/data` mount on the API container and provide the
    separate writable volume for `LIGHTWEIGHT_MEMORY_DB_PATH` (section 5.3),
